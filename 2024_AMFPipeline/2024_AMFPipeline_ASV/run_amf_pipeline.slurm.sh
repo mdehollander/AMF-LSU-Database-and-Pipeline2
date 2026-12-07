@@ -18,7 +18,6 @@
 # ============================================================
 
 # ==================== CONFIG (edit here) ====================
-TRIM_STRIDE=8             # concurrent cutadapt array tasks
 R1CUTOFF=280              # forward read truncation length
 R2CUTOFF=234              # reverse read truncation length
 C_ENV="amf_pipeline"      # conda environment name
@@ -105,10 +104,10 @@ add_job "$job1"
 echo "  Submitted: $job1"
 
 # ---------- Step 2: Trim primers (array job) ----------
-echo "--- Step 2: Trim primers (array $NUM_SAMPLES samples, $TRIM_STRIDE concurrent) ---"
+echo "--- Step 2: Trim primers (array $NUM_SAMPLES samples, all concurrent) ---"
 job2=$(sbatch --parsable \
   --job-name=trimseqs \
-  --array=1-${NUM_SAMPLES}%${TRIM_STRIDE} \
+  --array=1-${NUM_SAMPLES} \
   --export=C_ENV="$C_ENV" \
   AMFseqTrimParallel.sh)
 add_job "$job2"
