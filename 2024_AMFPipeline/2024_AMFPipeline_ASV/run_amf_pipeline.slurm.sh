@@ -15,6 +15,7 @@
 #SBATCH --mem-per-cpu=1G
 #SBATCH --time=0-00:10:00
 #SBATCH --output=./slurmOutputs/pipeline_master.out
+#SBATCH --mail-user=m.dehollander@nioo.knaw.nl
 # ============================================================
 
 # ==================== CONFIG (edit here) ====================
