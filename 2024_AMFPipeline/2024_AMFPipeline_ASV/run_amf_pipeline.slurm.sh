@@ -20,6 +20,7 @@
 # ==================== CONFIG (edit here) ====================
 R1CUTOFF=280              # forward read truncation length
 R2CUTOFF=234              # reverse read truncation length
+NSEQS_PER_SUBSET=15       # ASV sequences per RAXML tree-building subset
 C_ENV="amf_pipeline"      # conda environment name
 SCRATCH_DIR="/lustre/scratch/NIOO/hollan01"  # shared scratch (must be visible on login + compute nodes)
 # =============================================================
@@ -160,12 +161,13 @@ cat > "$WRAPPER_SCRIPT" << 'WRAPPER_EOF'
 set -euo pipefail
 SCRIPT_DIR="$1"
 C_ENV="$2"
+NSEQS_PER_SUBSET="$3"
 cd "$SCRIPT_DIR"
 source "$HOME/miniforge3/etc/profile.d/conda.sh"
 conda activate "$C_ENV"
 
 echo "=== Running AMFlaunchTrees.sh ==="
-OUTPUT=$(bash AMFlaunchTrees.sh "$C_ENV" "$SCRIPT_DIR")
+OUTPUT=$(bash AMFlaunchTrees.sh "$C_ENV" "$SCRIPT_DIR" "$NSEQS_PER_SUBSET")
 echo "$OUTPUT"
 
 # Extract the inner buildTree array job ID
@@ -201,7 +203,8 @@ job6=$(sbatch --parsable \
   --time=0-01:00:00 \
   --output=./slurmOutputs/launchTrees.out \
   --dependency=afterok:${job5} \
-  "$WRAPPER_SCRIPT" "$SCRIPT_DIR" "$C_ENV")
+  --export=NSEQS_PER_SUBSET="$NSEQS_PER_SUBSET" \
+  "$WRAPPER_SCRIPT" "$SCRIPT_DIR" "$C_ENV" "$NSEQS_PER_SUBSET")
 add_job "$job6"
 echo "  Submitted launcher: $job6 (waits for tree build jobs)"
 
