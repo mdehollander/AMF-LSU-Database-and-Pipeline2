@@ -124,11 +124,13 @@ job3=$(sbatch --parsable \
 add_job "$job3"
 echo "  Submitted: $job3"
 
-# ---------- Step 4: DADA2 denoising + chimera removal (depends on step 3) ----------
-echo "--- Step 4: DADA2 + chimera removal (depends on step3=$job3) ---"
+# ---------- Step 4: DADA2 denoising + chimera removal (depends on step 2 only) ----------
+# Step 3 is visualization only — Step 4 needs only trimmed data (step2),
+# so it can start as soon as trimming finishes, running in parallel with Step 3.
+echo "--- Step 4: DADA2 + chimera removal (depends on step2=$job2) ---"
 job4=$(sbatch --parsable \
   --job-name=trm2asv \
-  --dependency=afterok:${job3} \
+  --dependency=afterok:${job2} \
   --export=R1cutoff="$R1CUTOFF",R2cutoff="$R2CUTOFF",C_ENV="$C_ENV" \
   AMFtrimmedToASVs.sh "$SCRIPT_DIR")
 add_job "$job4"
