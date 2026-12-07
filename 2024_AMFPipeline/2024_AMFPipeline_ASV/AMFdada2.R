@@ -48,6 +48,7 @@ R2trunclen <- R2trunclen.value
 
 filterOutput <- filterAndTrim(fwd=fastqFs.trimmed, filt=fastqFs.filtered,
               rev=fastqRs.trimmed, filt.rev=fastqRs.filtered,truncLen=c(R1trunclen,R2trunclen),
+              maxN=0, maxEE=c(2,2), truncQ=2, rm.phix=TRUE,
               compress=TRUE, verbose=TRUE, multithread=TRUE) 
 saveRDS(filterOutput,file=paste0(wdPath,'/dada2output/filterOutput.RDS'))
 
