@@ -22,6 +22,7 @@
 R1CUTOFF=280              # forward read truncation length
 R2CUTOFF=234              # reverse read truncation length
 NSEQS_PER_SUBSET=15       # ASV sequences per RAXML tree-building subset
+THREADS=40                 # parallel threads for DADA2 and blastn
 C_ENV="amf_pipeline"      # conda environment name
 SCRATCH_DIR="/lustre/scratch/NIOO/hollan01"  # shared scratch (must be visible on login + compute nodes)
 # =============================================================
@@ -131,8 +132,9 @@ echo "  Submitted: $job3"
 echo "--- Step 4: DADA2 + chimera removal (depends on step2=$job2) ---"
 job4=$(sbatch --parsable \
   --job-name=trm2asv \
+  --cpus-per-task=${THREADS} \
   --dependency=afterok:${job2} \
-  --export=R1cutoff="$R1CUTOFF",R2cutoff="$R2CUTOFF",C_ENV="$C_ENV" \
+  --export=R1cutoff="$R1CUTOFF",R2cutoff="$R2CUTOFF",C_ENV="$C_ENV",THREADS="$THREADS" \
   AMFtrimmedToASVs.sh "$SCRIPT_DIR")
 add_job "$job4"
 echo "  Submitted: $job4"
@@ -234,9 +236,9 @@ echo ""
 echo "=== Pipeline submission complete ==="
 echo "Job chain:"
 echo "  Step 1 (visualize raw) : $job1"
-echo "  Step 2 (trim)          : $job2 (array 1-${NUM_SAMPLES}%${TRIM_STRIDE})"
+echo "  Step 2 (trim)          : $job2 (array 1-${NUM_SAMPLES}, all concurrent)"
 echo "  Step 3 (visualize trim): $job3 (afterok: $job1, $job2)"
-echo "  Step 4 (DADA2)         : $job4 (afterok: $job3)"
+echo "  Step 4 (DADA2)         : $job4 (afterok: $job2)"
 echo "  Step 5 (align)         : $job5 (afterok: $job4)"
 echo "  Step 6 (launch trees)  : $job6 (afterok: $job5; waits for inner buildTree)"
 echo "  Step 7 (clades)        : $job7 (afterok: $job6)"

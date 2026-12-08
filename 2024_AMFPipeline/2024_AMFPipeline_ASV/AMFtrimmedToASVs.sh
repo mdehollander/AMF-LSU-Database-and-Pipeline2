@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
+#SBATCH --cpus-per-task=8
 #SBATCH --mem-per-cpu=4gb
 #SBATCH --time=00-24:00:00
 #SBATCH --output=./slurmOutputs/AMFtrimmedToASVs.out
@@ -20,6 +20,9 @@ export TMPDIR=$SCRIPT_DIR/tmp/
 
 # Replace placeholder text in R script with user-provided truncation lengths for R1 and R2: DADA2
 cat AMFdada2.R | sed "s/R1trunclen.value/$R1cutoff/" | sed "s/R2trunclen.value/$R2cutoff/" > AMFdada2withCutoffs.R
+
+# Export THREADS for Rscript (default: 16 for backward compatibility when run standalone)
+export THREADS="${THREADS:-16}"
 
 # Run DADA2 pipeline
 echo;echo "Beginning DADA2 pipeline..."
@@ -81,10 +84,10 @@ rm AMFsplitR1R2withCutoffs.R # remove temporary script once it's done running
 makeblastdb -in V18_LSUDB_052025_AMFONLY.fasta -input_type fasta -dbtype nucl -out V18_LSUDB_052025_AMFONLY
 
 #Blast R1, extract top hit based on bit score, extract col 1, replace header with feature-id
-blastn -db V18_LSUDB_052025_AMFONLY -query R1.ASVrepseqs_clean.fasta -outfmt 6 | sort -k1,1 -k12,12nr -k11,11n | sort -u -k1,1 --merge | cut -f1 > S.BLAST.R1.ASVrepseqs_clean.txt 
+blastn -db V18_LSUDB_052025_AMFONLY -query R1.ASVrepseqs_clean.fasta -outfmt 6 -thread $THREADS | sort -k1,1 -k12,12nr -k11,11n | sort -u -k1,1 --merge | cut -f1 > S.BLAST.R1.ASVrepseqs_clean.txt 
 
 #Blast R2, extract top hit based on bit score, extract col 1, replace header with feature-id
-blastn -db V18_LSUDB_052025_AMFONLY -query R2.ASVrepseqs_clean.fasta -outfmt 6 | sort -k1,1 -k12,12nr -k11,11n | sort -u -k1,1 --merge | cut -f1 > S.BLAST.R2.ASVrepseqs_clean.txt
+blastn -db V18_LSUDB_052025_AMFONLY -query R2.ASVrepseqs_clean.fasta -outfmt 6 -thread $THREADS | sort -k1,1 -k12,12nr -k11,11n | sort -u -k1,1 --merge | cut -f1 > S.BLAST.R2.ASVrepseqs_clean.txt
 
 # Join files, get unique OTU and add header
 cat S.BLAST.R1.ASVrepseqs_clean.txt S.BLAST.R2.ASVrepseqs_clean.txt |sort| uniq | sed -e '1i\asvs' > BLAST.R1_R2.ASVrepseqs_clean_cut.tsv

@@ -6,6 +6,9 @@ library(Biostrings)
 library(stringr)
 library(digest)
 
+# Thread count from SLURM (default: 1 for backward compatibility)
+nThreads <- as.integer(Sys.getenv("THREADS", "1"))
+
 ####### File parsing #######
 
 # set working directory:
@@ -49,14 +52,14 @@ R2trunclen <- R2trunclen.value
 filterOutput <- filterAndTrim(fwd=fastqFs.trimmed, filt=fastqFs.filtered,
               rev=fastqRs.trimmed, filt.rev=fastqRs.filtered,truncLen=c(R1trunclen,R2trunclen),
               maxN=0, maxEE=c(2,2), truncQ=2, rm.phix=TRUE,
-              compress=TRUE, verbose=TRUE, multithread=TRUE) 
+              compress=TRUE, verbose=TRUE, multithread=nThreads) 
 saveRDS(filterOutput,file=paste0(wdPath,'/dada2output/filterOutput.RDS'))
 
 ####### Learn the Error Rates and denoise #######
-errF <- learnErrors(fastqFs.filtered, multithread=TRUE)
+errF <- learnErrors(fastqFs.filtered, multithread=nThreads)
 saveRDS(errF,file=paste0(wdPath,"/dada2output/errF.RDS")) # save intermediate file
 
-errR <- learnErrors(fastqRs.filtered, multithread=TRUE)
+errR <- learnErrors(fastqRs.filtered, multithread=nThreads)
 saveRDS(errR,file=paste0(wdPath,"/dada2output/errR.RDS")) # save intermediate file
 
 # Dereplicate:
@@ -71,10 +74,10 @@ names(derepFs) <- sample.names
 names(derepRs) <- sample.names
 
 # Apply the core sample inference algorithm to the dereplicated data.
-dadaFs <- dada(derepFs, err=errF, multithread=TRUE)
+dadaFs <- dada(derepFs, err=errF, multithread=nThreads)
 saveRDS(dadaFs,file=paste0(wdPath,"/dada2output/dadaFs.RDS")) # save intermediate file
 
-dadaRs <- dada(derepRs, err=errR, multithread=TRUE) 
+dadaRs <- dada(derepRs, err=errR, multithread=nThreads) 
 saveRDS(dadaRs,file=paste0(wdPath,"/dada2output/dadaRs.RDS")) # save intermediate file
 
 ####### Merge paired-end reads by concatenating #######
@@ -91,7 +94,7 @@ seqtab <- makeSequenceTable(mergers)
 
 #######  Remove Chimeras ####### 
 seqtab.nochim <- removeBimeraDenovo(
-	seqtab, method="consensus", multithread=TRUE, verbose=TRUE
+	seqtab, method="consensus", multithread=nThreads, verbose=TRUE
 )
 
 ####### Report the number of reads that made it through each step in the pipeline: #######
