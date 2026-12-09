@@ -1,28 +1,24 @@
 #!/bin/bash
 # ============================================================
-# AMF LSU Pipeline - Master Jobscript
+# AMF LSU Pipeline - Master Script
 # ============================================================
 # Orchestrates the full AMF LSU pipeline via SLURM job
-# dependencies (afterok). Run with:
+# dependencies (afterok). Run directly on the login node with:
 #
-#   sbatch run_amf_pipeline.slurm.sh
+#   bash run_amf_pipeline.slurm.sh
 #
 # Auto-detects sample count from ./raw/*_R1_001.fastq.gz
-# ============================================================
-#SBATCH --job-name=AMF_pipeline
-#SBATCH --ntasks=1
-#SBATCH --cpus-per-task=1
-#SBATCH --mem-per-cpu=1G
-#SBATCH --time=0-00:10:00
-#SBATCH --output=./slurmOutputs/pipeline_master.out
-#SBATCH --mail-user=m.dehollander@nioo.knaw.nl
+#
+# NOTE: This script runs on the login node (not as a SLURM job)
+# so that sbatch calls inside it (and inside AMFlaunchTrees.sh)
+# work correctly.
 # ============================================================
 
 # ==================== CONFIG (edit here) ====================
 R1CUTOFF=280              # forward read truncation length
 R2CUTOFF=234              # reverse read truncation length
 NSEQS_PER_SUBSET=15       # ASV sequences per RAXML tree-building subset
-THREADS=40                 # parallel threads for DADA2 and blastn
+THREADS=40                # parallel threads for DADA2 and blastn
 C_ENV="amf_pipeline"      # conda environment name
 SCRATCH_DIR="/lustre/scratch/NIOO/hollan01"  # shared scratch (must be visible on login + compute nodes)
 # =============================================================
@@ -91,7 +87,7 @@ if [ ${#MISSING[@]} -gt 0 ]; then
   exit 1
 fi
 
-# Create slurmOutputs if needed (needed for master output redirection)
+# Create slurmOutputs if needed
 mkdir -p ./slurmOutputs
 
 echo "All preflight checks passed."
@@ -151,14 +147,21 @@ echo "  Submitted: $job5"
 
 # ---------- Step 6: Launch tree building (depends on step 5) ----------
 echo "--- Step 6: Launch tree building (depends on step5=$job5) ---"
-# AMFlaunchTrees.sh only submits the AMFbuildTree array — it does NOT wait
-# for the trees to be built. We wrap it in a job that:
-#   1. Runs the launcher (which submits the buildTree array)
-#   2. Captures the inner buildTree job ID from stdout
-#   3. Waits for the buildTree array to complete before exiting
-# This ensures step 7 (cladesExtract) only runs after trees are done.
+# AMFlaunchTrees.sh calls sbatch, which is only available on the login node.
+# We run a wrapper directly (not via sbatch) on the login node. The wrapper:
+#   1. Runs AMFlaunchTrees.sh (data prep + sbatch for the buildTree array)
+#   2. Waits for all tree-building tasks to complete
+#   3. Prints the inner buildTree job ID to stdout
+# The wrapper returns to the master script, which then submits steps 7-8.
 
-WRAPPER_SCRIPT="${SCRATCH_DIR}/launch_trees_wrapper.sh"
+# Wait for job5 (alignment) to finish
+echo "Waiting for step 5 (alignment, job $job5) to complete..."
+while squeue -j $job5 -h 2>/dev/null | grep -q .; do
+  sleep 30
+done
+echo "Step 5 complete."
+
+WRAPPER_SCRIPT="${SCRIPT_DIR}/launch_trees_wrapper.sh"
 cat > "$WRAPPER_SCRIPT" << 'WRAPPER_EOF'
 #!/bin/bash
 set -euo pipefail
@@ -195,27 +198,22 @@ if [ "$FAILURES" -gt 0 ]; then
 fi
 
 echo "=== All tree-building tasks completed successfully ==="
+
+# Print the buildTree job ID so the master script can use it
+echo "$INNER_JOB"
 WRAPPER_EOF
 chmod +x "$WRAPPER_SCRIPT"
 
-job6=$(sbatch --parsable \
-  --job-name=launchTrees \
-  --ntasks=1 \
-  --cpus-per-task=1 \
-  --mem-per-cpu=1G \
-  --time=0-01:00:00 \
-  --output=./slurmOutputs/launchTrees.out \
-  --dependency=afterok:${job5} \
-  --export=NSEQS_PER_SUBSET="$NSEQS_PER_SUBSET" \
-  "$WRAPPER_SCRIPT" "$SCRIPT_DIR" "$C_ENV" "$NSEQS_PER_SUBSET")
-add_job "$job6"
-echo "  Submitted launcher: $job6 (waits for tree build jobs)"
+echo "Running tree launcher on login node..."
+TREE_JOB=$(bash "$WRAPPER_SCRIPT" "$SCRIPT_DIR" "$C_ENV" "$NSEQS_PER_SUBSET")
+echo "Tree building job ID: $TREE_JOB"
+echo "=== Login node wrapper complete ==="
 
-# ---------- Step 7: Extract clades (depends on step 6 — trees are done) ----------
-echo "--- Step 7: Extract clades (depends on step6=$job6, trees built) ---"
+# ---------- Step 7: Extract clades (depends on tree building being done) ----------
+echo "--- Step 7: Extract clades (depends on tree job $TREE_JOB) ---"
 job7=$(sbatch --parsable \
   --job-name=AMFcladesExtract \
-  --dependency=afterok:${job6} \
+  --dependency=afterok:${TREE_JOB} \
   --export=C_ENV="$C_ENV" \
   AMFcladesExtract.sh)
 add_job "$job7"
@@ -231,6 +229,24 @@ job8=$(sbatch --parsable \
 add_job "$job8"
 echo "  Submitted: $job8"
 
+# Wait for step 8 to complete. Since step 8 depends on step 7 (afterok),
+# step 7 is guaranteed to be done once step 8 finishes.
+echo "Waiting for step 8 ($job8) to complete..."
+while squeue -j $job8 -h 2>/dev/null | grep -q .; do
+  sleep 30
+done
+
+# Check final status for step 8 (step 7 failure would have blocked step 8 from running)
+FAILURES=$(sacct -j $job8 --parsable --format=State 2>/dev/null | tail -n +2 | \
+  grep -cE '^(FAILED|TIMEOUT|NODE_FAIL|CANCELLED|OUT_OF_MEMORY|BOOT_FAIL)' || true)
+if [ "$FAILURES" -gt 0 ]; then
+  echo "ERROR: Step 8 job(s) failed:"
+  sacct -j $job8 --parsable --format=JobID,State 2>/dev/null | tail -n +2 | \
+    grep -E '^(FAILED|TIMEOUT|NODE_FAIL|CANCELLED|OUT_OF_MEMORY|BOOT_FAIL)'
+  exit 1
+fi
+echo "=== All pipeline steps completed successfully ==="
+
 # ---------- Summary ----------
 echo ""
 echo "=== Pipeline submission complete ==="
@@ -240,8 +256,8 @@ echo "  Step 2 (trim)          : $job2 (array 1-${NUM_SAMPLES}, all concurrent)"
 echo "  Step 3 (visualize trim): $job3 (afterok: $job1, $job2)"
 echo "  Step 4 (DADA2)         : $job4 (afterok: $job2)"
 echo "  Step 5 (align)         : $job5 (afterok: $job4)"
-echo "  Step 6 (launch trees)  : $job6 (afterok: $job5; waits for inner buildTree)"
-echo "  Step 7 (clades)        : $job7 (afterok: $job6)"
+echo "  Step 6 (launch trees)  : (login node wrapper -> job $TREE_JOB)"
+echo "  Step 7 (clades)        : $job7 (afterok: $TREE_JOB)"
 echo "  Step 8 (taxonomy)      : $job8 (afterok: $job7)"
 echo ""
 echo "Monitor with: squeue -u \$USER"
