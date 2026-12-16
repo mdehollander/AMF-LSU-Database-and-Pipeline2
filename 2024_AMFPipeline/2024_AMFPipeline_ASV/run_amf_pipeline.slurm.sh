@@ -172,16 +172,16 @@ cd "$SCRIPT_DIR"
 source "$HOME/miniforge3/etc/profile.d/conda.sh"
 conda activate "$C_ENV"
 
-echo "=== Running AMFlaunchTrees.sh ==="
-OUTPUT=$(bash AMFlaunchTrees.sh "$C_ENV" "$SCRIPT_DIR" "$NSEQS_PER_SUBSET")
-echo "$OUTPUT"
+echo "=== Running AMFlaunchTrees.sh ===" >&2
+OUTPUT=$(bash AMFlaunchTrees.sh "$C_ENV" "$SCRIPT_DIR" "$NSEQS_PER_SUBSET" 2>&1)
+echo "$OUTPUT" >&2
 
 # Extract the inner buildTree array job ID
 INNER_JOB=$(echo "$OUTPUT" | grep -oP 'Submitted batch job \K[0-9]+')
-echo "Captured inner buildTree job ID: $INNER_JOB"
+echo "Captured inner buildTree job ID: $INNER_JOB" >&2
 
 # Wait for all tree-building array tasks to finish
-echo "Waiting for tree building (job $INNER_JOB) to complete..."
+echo "Waiting for tree building (job $INNER_JOB) to complete..." >&2
 while squeue -j $INNER_JOB -h 2>/dev/null | grep -q .; do
   sleep 30
 done
